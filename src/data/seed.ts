@@ -130,9 +130,17 @@ export function createSeedState(nowIso: string = new Date().toISOString(), seed 
       const dispatched = created + between(r, 10, 45) * MIN;
       const departed = dispatched + between(r, 20, 70) * MIN;
       const failed = r() < 0.035;
-      const lateFactor = r() < 0.12 ? between(r, 1.2, 2.2) : 1;
-      const deliverMs = departed + (travelMinutes(dist, v.type) + between(r, 10, 45)) * MIN * lateFactor;
-      const deliveredMs = Math.max(deliverMs, departed + 15 * MIN) + (lateFactor > 1 ? (new Date(s.dueAt).getTime() - departed) * 0.7 : 0);
+      // 一般情況：行駛時間＋前方停靠／卸貨 10–60 分鐘；約 9% 因塞車、收件人改約等原因逾期 10–120 分鐘（QA-09）
+      const normalMs = departed + (travelMinutes(dist, v.type) + between(r, 10, 60)) * MIN;
+      const late = r() < 0.09;
+      let dueMs = new Date(s.dueAt).getTime();
+      let deliveredMs = Math.min(Math.max(normalMs, departed + 15 * MIN), dueMs - 5 * MIN);
+      if (late) {
+        // 逾期情境：實際多花 30–120 分鐘（塞車、改約），並以較緊的承諾時段（期限早於實際送達 10–90 分鐘）表示
+        deliveredMs = normalMs + between(r, 30, 120) * MIN;
+        dueMs = Math.max(deliveredMs - between(r, 10, 90) * MIN, created + 60 * MIN); // 期限仍晚於建立時間
+        s.dueAt = new Date(dueMs).toISOString();
+      }
       s.vehicleId = v.id; s.driverId = drv.id; s.distanceKm = dist;
       s.dispatchedAt = new Date(dispatched).toISOString(); s.departedAt = new Date(departed).toISOString();
       s.timeline.push({ time: s.dispatchedAt, status: '已派單', note: `派單：${v.plate}／司機 ${drv.name}` }, { time: s.departedAt, status: '配送中', note: `${v.plate} 自物流中心出車` });
@@ -231,10 +239,10 @@ export function createSeedState(nowIso: string = new Date().toISOString(), seed 
   return syncStatuses(st);
 }
 
-/** 電商促銷：一次產生大量訂單草稿 */
-export function promoDrafts(count: number, seed: number): OrderDraft[] {
+/** 電商促銷：一次產生大量訂單草稿；orderBase 用於避免多批次訂單編號重複（QA-09） */
+export function promoDrafts(count: number, seed: number, orderBase = 0): OrderDraft[] {
   const r = mulberry32(seed);
-  return Array.from({ length: count }, (_, i) => draftOrder(r, 900000 + i, undefined, true));
+  return Array.from({ length: count }, (_, i) => draftOrder(r, orderBase + i, undefined, true));
 }
 
 /** 比較功能使用的固定樣本（相同種子 → 相同資料） */

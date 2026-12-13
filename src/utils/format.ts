@@ -19,7 +19,7 @@ export const fmtMin = (n: number) => {
   if (!Number.isFinite(n)) return '—';
   const m = Math.round(n);
   if (m < 60) return `${m} 分鐘`;
-  return `${Math.floor(m / 60)} 小時 ${m % 60} 分鐘`;
+  return m % 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m / 60} 小時`;
 };
 
 /** 臺北時區 Date → <input type="datetime-local"> 字串 */

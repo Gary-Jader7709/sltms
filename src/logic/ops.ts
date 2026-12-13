@@ -28,6 +28,8 @@ const inMotion = (s: Shipment) => s.status === '配送中' || (s.status === '配
 /** 目前 ETA（ISO）：依剩餘距離、車速、前方停靠點數計算 */
 export function currentEta(st: AppState, s: Shipment, now: string): string | undefined {
   if (s.status === '已送達') return s.deliveredAt;
+  // 只有已派單／配送中／延遲的貨物才有 ETA；配送失敗與異常暫停者不顯示（QA-04）
+  if (s.status !== '已派單' && s.status !== '配送中' && s.status !== '配送延遲') return undefined;
   const v = getVehicle(st, s.vehicleId);
   if (!v || !s.driverId) return undefined;
   const queue = driverTasks(st, s.driverId).sort((a, b) => b.progress - a.progress || a.dueAt.localeCompare(b.dueAt));
@@ -119,8 +121,12 @@ export function updateShipment(st: AppState, id: string, input: ShipmentInput, n
   }
   const regionChanged = input.region !== s.region;
   const dest = regionChanged ? jitter(REGION_MAP[input.region].districts[0]) : s.dest;
+  // 只更新表單可編輯的欄位，避免以開啟表單時的舊快照覆蓋狀態、車輛、進度與時間軸（QA-01）
   return patchShipment(st, id, (x) => tl({
-    ...x, ...input, orderNo: input.orderNo.trim(), weightKg: round1(input.weightKg), dest,
+    ...x,
+    orderNo: input.orderNo.trim(), sender: input.sender.trim(), recipient: input.recipient.trim(), address: input.address.trim(),
+    phone: input.phone.trim(), region: input.region, weightKg: round1(input.weightKg), cargoType: input.cargoType,
+    priority: input.priority, dueAt: input.dueAt, note: input.note.trim(), dest,
     distanceKm: regionChanged ? round1(roadKm(REGION_MAP[input.region].depot, dest)) : x.distanceKm,
   }, now, x.status, '貨物資料已修改'));
 }
@@ -128,13 +134,16 @@ export function updateShipment(st: AppState, id: string, input: ShipmentInput, n
 export function deleteShipments(st: AppState, ids: string[]): AppState {
   const blocked = st.shipments.filter((s) => ids.includes(s.id) && (s.status === '配送中' || s.status === '配送延遲'));
   if (blocked.length) throw new BizError(`${blocked.map((b) => b.id).join('、')} 正在配送中，不可刪除`);
+  // 異常處理中或屬於未結案異常的貨物不可刪除，避免異常事件出現孤立關聯（QA-03）
+  const linked = st.shipments.filter((s) => ids.includes(s.id) && (s.status === '異常處理中' || st.exceptions.some((e) => e.status !== '已解決' && e.shipmentIds.includes(s.id))));
+  if (linked.length) throw new BizError(`${linked.map((b) => b.id).join('、')} 尚有未結案的異常事件，請先結案再刪除`);
   const next = { ...st, shipments: st.shipments.filter((s) => !ids.includes(s.id)) };
   return syncStatuses(next);
 }
 
 // ---------- 派單 ----------
 /** 檢查某車輛能否承接某貨物，回傳不可承接原因（空陣列代表可承接） */
-export function vehicleBlockers(st: AppState, v: Vehicle, s: Shipment, ignoreShipmentLoad = false): string[] {
+export function vehicleBlockers(st: AppState, v: Vehicle, s: Shipment): string[] {
   const r: string[] = [];
   if (v.status === '維修中') r.push('車輛維修中');
   if (v.status === '停用') r.push('車輛已停用');
@@ -145,7 +154,7 @@ export function vehicleBlockers(st: AppState, v: Vehicle, s: Shipment, ignoreShi
   const spec = VEHICLE_SPECS[v.type];
   if (s.weightKg > spec.maxItemKg) r.push(`單件 ${s.weightKg} 公斤超過${v.type}單件上限 ${spec.maxItemKg} 公斤`);
   if (v.type === '機車' && (s.cargoType === '大型物件' || s.cargoType === '冷藏品')) r.push(`機車不適合載運${s.cargoType}`);
-  const load = vehicleLoad(st, v.id) - (ignoreShipmentLoad && s.vehicleId === v.id && isActive(s) ? s.weightKg : 0);
+  const load = vehicleLoad(st, v.id);
   if (load + s.weightKg > v.maxLoadKg) r.push(`載重不足（剩餘 ${round1(v.maxLoadKg - load)} 公斤）`);
   const reg = REGION_MAP[s.region];
   if (!v.regions.includes(s.region) && !v.regions.some((x) => reg.neighbors.includes(x))) r.push('服務區域不符且非鄰近區域');
@@ -326,6 +335,7 @@ export function confirmReassignment(st: AppState, exceptionId: string, choices: 
   for (const c of choices) {
     const s = getShipment(next, c.shipmentId);
     if (!s || !ev.shipmentIds.includes(c.shipmentId)) throw new BizError(`貨物 ${c.shipmentId} 不屬於此異常事件`);
+    if (s.status !== '異常處理中') throw new BizError(`貨物 ${c.shipmentId} 已不在異常處理中（目前為「${s.status}」），請重新整理改派方案`);
     const from = s.vehicleId;
     next = transferShipment(next, c.shipmentId, c.toVehicleId, now);
     records.push({ time: now, shipmentId: c.shipmentId, fromVehicleId: from, toVehicleId: c.toVehicleId, toDriverId: getVehicle(next, c.toVehicleId)?.driverId, etaBefore: ev.originalEtas?.[c.shipmentId], etaAfter: c.etaAfter });
@@ -352,8 +362,16 @@ export function resolveException(st: AppState, id: string, action: ResolveAction
   if (!ev) throw new BizError('找不到異常事件');
   if (ev.status === '已解決') throw new BizError('異常已結案');
   if (!result.trim()) throw new BizError('請填寫處理結果');
-  if (ev.type === '車輛故障' && action !== '僅結案' && ev.shipmentIds.some((sid) => getShipment(st, sid)?.status === '異常處理中'))
-    throw new BizError('車輛故障之貨物須透過「確認改派」轉移，不得強制分配');
+  // 仍「異常處理中」且只靠本事件追蹤的貨物：不得直接結案，否則貨物會永久卡住（QA-02）
+  const stuck = ev.shipmentIds.filter((sid) => getShipment(st, sid)?.status === '異常處理中'
+    && !st.exceptions.some((e) => e.id !== ev.id && e.status !== '已解決' && e.shipmentIds.includes(sid)));
+  if (action === '僅結案' && stuck.length)
+    throw new BizError(`尚有 ${stuck.length} 件貨物仍在異常處理中，請選擇恢復配送、確認改派、退回待派單或標記配送失敗後再結案`);
+  if (ev.type === '車輛故障' && action === '恢復配送') {
+    const v = getVehicle(st, ev.vehicleId);
+    if (!v || v.status === '維修中' || v.status === '停用')
+      throw new BizError('故障車輛尚未修復，不得強制恢復配送；請確認改派至備援車輛，或退回待派單');
+  }
   let next = st;
   for (const sid of ev.shipmentIds) {
     const s = getShipment(next, sid);

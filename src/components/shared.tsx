@@ -78,7 +78,7 @@ export function ShipmentDetailModal({ shipment, onClose }: { shipment?: Shipment
     ['貨物編號', <span className="font-mono">{s.id}</span>], ['訂單編號', s.orderNo], ['寄件人', s.sender],
     ['收件人', show ? s.recipient : maskName(s.recipient)], ['聯絡電話', show ? s.phone : maskPhone(s.phone)], ['收件地址', show ? s.address : maskAddress(s.address)],
     ['配送區域', regionName(s.region)], ['貨物重量', fmtKg(s.weightKg)], ['貨物類型', s.cargoType], ['配送優先級', <Badge>{s.priority}</Badge>],
-    ['建立時間', fmtDateTime(s.createdAt)], ['預計送達期限', fmtDateTime(s.dueAt)], ['目前預估送達', eta ? fmtDateTime(eta) : '—'], ['實際送達時間', fmtDateTime(s.deliveredAt)],
+    ['建立時間', fmtDateTime(s.createdAt)], ['預計送達時間', fmtDateTime(s.dueAt)], ['目前預估送達', eta ? fmtDateTime(eta) : '—'], ['實際送達時間', fmtDateTime(s.deliveredAt)],
     ['配送狀態', <Badge>{s.status}</Badge>], ['指派車輛', v ? `${v.plate}（${v.type}）` : '—'], ['指派司機', d?.name ?? '—'], ['預估距離', fmtKm(s.distanceKm)], ['備註', s.note || '—'],
   ];
   return (

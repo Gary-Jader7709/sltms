@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Download, Upload, RotateCcw, ShieldAlert, FileJson, History } from 'lucide-react';
 import { useStore } from '../services/store';
-import { STORAGE_KEY, validateBackup } from '../services/storage';
+import { MAX_IMPORT_BYTES, STORAGE_KEY, validateBackup } from '../services/storage';
 import type { AppState } from '../types';
 import { Badge, Button, Card, ConfirmDialog, Notice, PageHeader, Pagination, Th, tableCls, tdCls } from '../components/ui';
 import { dayKey, fmtDateTime } from '../utils/format';
@@ -20,6 +20,7 @@ export default function DataPage() {
     run('匯出 JSON 備份', '全系統資料', (s) => s, '已匯出完整 JSON 備份');
   };
   const onFile = async (f: File) => {
+    if (f.size > MAX_IMPORT_BYTES) { toast('error', `匯入失敗：檔案超過 ${MAX_IMPORT_BYTES / 1024 / 1024} MB 上限`); if (fileRef.current) fileRef.current.value = ''; return; }
     try {
       const parsed = JSON.parse(await f.text());
       const err = validateBackup(parsed);

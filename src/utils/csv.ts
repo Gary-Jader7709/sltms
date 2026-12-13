@@ -1,6 +1,8 @@
 export function toCSV(headers: string[], rows: (string | number | undefined | null)[][]): string {
   const esc = (v: unknown) => {
-    const s = v === undefined || v === null ? '' : String(v);
+    let s = v === undefined || v === null ? '' : String(v);
+    // CSV 公式注入防護：文字以 = + - @ Tab CR 開頭時加上單引號，避免 Excel 當成公式執行（QA-06）
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [headers, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');

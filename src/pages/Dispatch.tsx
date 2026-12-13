@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Zap, ListChecks, Undo2, Repeat, Truck, Sparkles } from 'lucide-react';
 import { useStore } from '../services/store';
 import { applyBatch, planBatch, sortForDispatch, type BatchPlan } from '../logic/dispatch';
@@ -25,8 +25,12 @@ export default function Dispatch({ params }: { params: URLSearchParams }) {
     if (!ids.length) return;
     setPlan(planBatch(state, ids, now()));
   };
+  const confirming = useRef(false);
   const confirmPlan = () => {
-    if (!plan) return;
+    // 防止重複點擊：同一份預覽只會套用一次（QA-13）
+    if (!plan || confirming.current) return;
+    confirming.current = true;
+    setTimeout(() => { confirming.current = false; }, 800);
     run<{ ok: number; failed: { id: string; msg: string }[] }>('批次自動派單', `${plan.items.length} 件`, (s) => { const r = applyBatch(s, plan, now()); return [r.state, { ok: r.ok, failed: r.failed }]; },
       (r) => `批次派單完成：成功 ${r.ok} 件${r.failed.length ? `，${r.failed.length} 件驗證失敗` : ''}；${plan.unassigned.length} 件保留待派單`);
     setPlan(null); setChecked(new Set());

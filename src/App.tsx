@@ -3,6 +3,7 @@ import { ShieldOff } from 'lucide-react';
 import { StoreProvider, useRoute, useStore, navigate } from './services/store';
 import { Layout, NAV } from './components/layout/Layout';
 import { DarkCtx } from './components/charts';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Button, Empty } from './components/ui';
 import Dashboard from './pages/Dashboard';
 import Shipments from './pages/Shipments';
@@ -39,7 +40,7 @@ export default function App() {
   }, [dark]);
   return (
     <DarkCtx.Provider value={dark}>
-      <StoreProvider><Router dark={dark} setDark={setDark} /></StoreProvider>
+      <ErrorBoundary><StoreProvider><Router dark={dark} setDark={setDark} /></StoreProvider></ErrorBoundary>
     </DarkCtx.Provider>
   );
 }

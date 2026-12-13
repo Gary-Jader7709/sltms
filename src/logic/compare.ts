@@ -7,10 +7,11 @@ import { roadKm, travelMinutes } from './geo';
 import { planBatch } from './dispatch';
 import { round1, vehicleBase, vehicleBlockers } from './ops';
 
+export const PREP_MINUTES = 20; // 兩種方法相同的出車整備時間
 export const ASSUMPTIONS = {
   manualMinPerShipment: 2,   // 人工派單：查詢車輛、電話聯繫、登錄系統，每件約 2 分鐘
   smartReviewSecPerShipment: 5, // 智慧派單：演算法運算 + 人員逐筆檢視確認，每件約 5 秒
-  departAfterDispatch: true, // 全部派單完成後才出車
+  prepMinutes: PREP_MINUTES, // 兩種方法相同的出車整備時間
 };
 
 export interface MethodResult {
@@ -22,7 +23,8 @@ export interface MethodResult {
   avgLoadRate: number;  // %
   distanceKm: number;
   cost: number;
-  onTimeRate: number;   // %
+  onTimeRate: number;   // %：兩種方法以「相同出車時間」計算，只反映派單結果差異
+  onTimeRateWithDispatchDelay: number; // %：另計入派單作業耗時造成的出車延後（參考用）
   assignments: Record<string, string>; // shipmentId -> vehicleId
 }
 
@@ -39,7 +41,11 @@ export function fleetSnapshot(st: AppState, ships: Shipment[]): AppState {
   };
 }
 
-/** 傳統人工調度：依建立時間先到先派，從車輛清單輪流尋找「服務區域相同且載重足夠」的第一輛車；不考慮優先級、期限、鄰近區域支援與裝載效率 */
+/**
+ * 傳統人工調度（模擬）：依建立時間先到先派，從車輛清單輪流尋找「服務區域相同、載重足夠、車況可用」的第一輛車；
+ * 若本區沒有車，與智慧調度相同可改找鄰近區域的車（QA-07：避免比較條件偏袒智慧調度）。
+ * 人工方式不考慮優先級、期限與裝載效率評分。
+ */
 export function manualDispatch(snap: AppState, ships: Shipment[]): Record<string, string> {
   const result: Record<string, string> = {};
   const load = new Map<string, number>();
@@ -47,17 +53,25 @@ export function manualDispatch(snap: AppState, ships: Shipment[]): Record<string
   let pointer = 0;
   const vs = snap.vehicles;
   for (const s of order) {
-    for (let k = 0; k < vs.length; k++) {
-      const v = vs[(pointer + k) % vs.length];
-      if (!v.regions.includes(s.region)) continue;
-      const blockers = vehicleBlockers(snap, v, s).filter((r) => !r.startsWith('載重不足'));
-      if (blockers.length) continue;
-      const l = load.get(v.id) ?? 0;
-      if (l + s.weightKg > v.maxLoadKg) continue;
-      load.set(v.id, l + s.weightKg);
-      result[s.id] = v.id;
-      pointer = (pointer + k + 1) % vs.length;
-      break;
+    const neighbors = REGION_MAP[s.region].neighbors;
+    // 第一輪：同區車輛；第二輪：鄰近區域車輛
+    for (const pass of [0, 1]) {
+      let found = false;
+      for (let k = 0; k < vs.length; k++) {
+        const v = vs[(pointer + k) % vs.length];
+        const ok = pass === 0 ? v.regions.includes(s.region) : !v.regions.includes(s.region) && v.regions.some((r) => neighbors.includes(r));
+        if (!ok) continue;
+        const blockers = vehicleBlockers(snap, v, s).filter((r) => !r.startsWith('載重不足'));
+        if (blockers.length) continue;
+        const l = load.get(v.id) ?? 0;
+        if (l + s.weightKg > v.maxLoadKg) continue;
+        load.set(v.id, l + s.weightKg);
+        result[s.id] = v.id;
+        pointer = (pointer + k + 1) % vs.length;
+        found = true;
+        break;
+      }
+      if (found) break;
     }
   }
   return result;
@@ -71,8 +85,9 @@ export function evaluateAssignments(name: string, snap: AppState, ships: Shipmen
     if (!vid) continue;
     byVehicle.set(vid, [...(byVehicle.get(vid) ?? []), s]);
   }
-  let distance = 0, cost = 0, onTime = 0, loadSum = 0;
-  const depart = new Date(now).getTime() + dispatchMinutes * 60000;
+  let distance = 0, cost = 0, onTime = 0, onTimeDelayed = 0, loadSum = 0;
+  const depart = new Date(now).getTime() + PREP_MINUTES * 60000;
+  const delayMs = dispatchMinutes * 60000;
   for (const [vid, list] of byVehicle) {
     const v = snap.vehicles.find((x) => x.id === vid) as Vehicle;
     const spec = VEHICLE_SPECS[v.type];
@@ -88,6 +103,7 @@ export function evaluateAssignments(name: string, snap: AppState, ships: Shipmen
       km += leg;
       t += (travelMinutes(leg, v.type) + STOP_MINUTES) * 60000;
       if (t <= new Date(nx.dueAt).getTime()) onTime++;
+      if (t + delayMs <= new Date(nx.dueAt).getTime()) onTimeDelayed++;
       pos = nx.dest;
     }
     km += roadKm(pos, base);
@@ -99,7 +115,8 @@ export function evaluateAssignments(name: string, snap: AppState, ships: Shipmen
   return {
     name, dispatchMinutes: round1(dispatchMinutes), assigned, total: ships.length, vehiclesUsed: byVehicle.size,
     avgLoadRate: byVehicle.size ? round1((loadSum / byVehicle.size) * 100) : 0,
-    distanceKm: round1(distance), cost: Math.round(cost), onTimeRate: ships.length ? round1((onTime / ships.length) * 100) : 0, assignments,
+    distanceKm: round1(distance), cost: Math.round(cost), onTimeRate: ships.length ? round1((onTime / ships.length) * 100) : 0,
+    onTimeRateWithDispatchDelay: ships.length ? round1((onTimeDelayed / ships.length) * 100) : 0, assignments,
   };
 }
 

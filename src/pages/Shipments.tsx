@@ -76,7 +76,7 @@ export default function Shipments() {
           <Select value={region} onChange={(e) => { setRegion(e.target.value as RegionId); setPage(1); }} aria-label="區域篩選"><option value="">全部區域</option>{REGIONS.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select>
           <Select value={priority} onChange={(e) => { setPriority(e.target.value as Priority); setPage(1); }} aria-label="優先級篩選"><option value="">全部優先級</option>{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</Select>
           <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} aria-label="建立日期起" title="建立日期（起）" />
-          <div className="flex gap-2"><Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} aria-label="建立日期迄" title="建立日期（迄）" /><Button variant="ghost" onClick={reset} title="清除篩選" aria-label="清除篩選"><FilterX className="h-4 w-4" /></Button></div>
+          <div className="flex min-w-0 gap-2"><Input className="min-w-0 flex-1" type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} aria-label="建立日期迄" title="建立日期（迄）" /><Button variant="ghost" onClick={reset} title="清除篩選" aria-label="清除篩選"><FilterX className="h-4 w-4" /></Button></div>
         </div>
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-brand-50/60 px-3 py-2 text-sm dark:border-slate-800 dark:bg-brand-950/40">

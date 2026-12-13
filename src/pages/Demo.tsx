@@ -44,7 +44,7 @@ export default function Demo() {
       {scene === 3 && <Scene3 />}
       <ConfirmDialog open={confirm} danger title="還原展示資料" confirmText="確認還原" onClose={() => setConfirm(false)}
         message="將清除目前所有資料（含新增的貨物、派單與異常紀錄），重新產生初始展示資料。此操作無法復原，建議先至「資料與系統」匯出 JSON 備份。"
-        onConfirm={() => { resetDemo(); ['demo1', 'demo2', 'demo3'].forEach((k) => sessionStorage.removeItem(k)); window.location.reload(); }} />
+        onConfirm={() => { resetDemo(); setScene(scene); setTimeout(() => window.location.reload(), 300); }} />
     </div>
   );
 }
@@ -67,7 +67,8 @@ function Scene1() {
   const { state, run, now } = useStore();
   const [d, setD] = useSession<{ id?: string; before?: ReturnType<typeof dashboardKpis> }>('demo1', {});
   const s = state.shipments.find((x) => x.id === d.id);
-  const stage = !s ? 0 : s.status === '待派單' ? 1 : s.status === '已派單' ? 2 : s.status === '配送中' || s.status === '配送延遲' ? 3 : s.status === '已送達' ? 5 : 1;
+  const departed = !!s?.departedAt;
+  const stage = !s ? 0 : s.status === '待派單' ? 1 : s.status === '已派單' || (s.status === '配送延遲' && !departed) ? 2 : s.status === '配送中' || s.status === '配送延遲' ? 3 : s.status === '已送達' ? 5 : -1;
   const after = dashboardKpis(state, now());
   const create = () => {
     const before = dashboardKpis(state, now());
@@ -79,7 +80,8 @@ function Scene1() {
     if (r.ok) setD({ id: r.result, before });
   };
   return (
-    <Card title="情境一：日常智慧配送">
+    <Card title="情境一：日常智慧配送" actions={<Button size="sm" variant="ghost" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setD({})}>重新開始本情境</Button>}>
+      {stage === -1 && <div className="mb-2"><Notice tone="amber">展示貨物目前狀態為「{s?.status}」（可能已被回報異常或標記失敗），請按「重新開始本情境」。</Notice></div>}
       <ol className="space-y-2">
         <Step n={1} title="新增一筆貨物" done={stage >= 1} active={stage === 0} link={s ? { page: 'shipments', label: '前往貨物管理' } : undefined}>
           <p className="mb-2 text-xs text-slate-500">建立一筆臺北市信義區、8.5 公斤易碎品、優先件，期限 4 小時後。</p>
@@ -120,13 +122,14 @@ function Scene2() {
   const [d, setD] = useSession<{ ids: string[]; dispatched: boolean; count: number }>('demo2', { ids: [], dispatched: false, count: 40 });
   const [plan, setPlan] = useState<ReturnType<typeof planBatch> | null>(null);
   const ships = state.shipments.filter((s) => d.ids.includes(s.id));
+  const stale = d.ids.length > 0 && ships.length === 0; // 資料已重置或匯入，舊情境紀錄失效
   const pendingOfThese = ships.filter((s) => s.status === '待派單');
   const overloaded = state.vehicles.filter((v) => vehicleLoad(state, v.id) > v.maxLoadKg);
   const cmp = useMemo(() => (d.dispatched && ships.length ? compareMethods(state, ships, now()) : null), [d.dispatched, d.ids.join()]); // eslint-disable-line
-  const stage = !d.ids.length ? 0 : !d.dispatched ? 1 : 2;
+  const stage = !d.ids.length || stale ? 0 : !d.dispatched ? 1 : 2;
 
   const generate = () => {
-    const drafts = promoDrafts(d.count, Date.now() % 100000);
+    const drafts = promoDrafts(d.count, Date.now() % 100000, state.seq + 1);
     const r = run<string[]>('展示：產生促銷訂單', `${drafts.length} 筆`, (st) => {
       let next = st; const ids: string[] = [];
       for (const x of drafts) { const [n, id] = addShipment(next, { ...x, dueAt: new Date(Date.now() + x.dueHours * 3600000).toISOString() }, now()); next = n; ids.push(id); }
@@ -135,7 +138,7 @@ function Scene2() {
     if (r.ok) setD({ ...d, ids: r.result!, dispatched: false });
   };
   return (
-    <Card title="情境二：電商促銷大量訂單">
+    <Card title="情境二：電商促銷大量訂單" actions={<Button size="sm" variant="ghost" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => { setPlan(null); setD({ ids: [], dispatched: false, count: d.count }); }}>重新開始本情境</Button>}>
       <ol className="space-y-2">
         <Step n={1} title="一鍵產生大量模擬訂單" done={stage >= 1} active={stage === 0} link={stage >= 1 ? { page: 'shipments', label: '前往貨物管理' } : undefined}>
           <div className="flex flex-wrap items-center gap-2">
@@ -149,7 +152,7 @@ function Scene2() {
             <div className="space-y-2">
               <div className="flex flex-wrap gap-2"><Badge tone="green">可派單 {plan.items.length}</Badge><Badge tone="amber">無適合車輛 {plan.unassigned.length}</Badge><Badge>運算 {plan.computeMs.toFixed(1)} 毫秒</Badge></div>
               {plan.unassigned.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">保留待派單原因（例）：{plan.unassigned[0].reasons.slice(0, 2).join('；')}</p>}
-              <Button variant="primary" onClick={() => { const r = run('展示：批次派單', `${plan.items.length} 件`, (st) => applyBatch(st, plan, now()).state, `批次派單完成 ${plan.items.length} 件`); if (r.ok) { setPlan(null); setD({ ...d, dispatched: true }); } }}>確認批次派單</Button>
+              <Button variant="primary" onClick={() => { if (!plan) return; const r = run('展示：批次派單', `${plan.items.length} 件`, (st) => applyBatch(st, plan, now()).state, `批次派單完成 ${plan.items.length} 件`); if (r.ok) { setPlan(null); setD({ ...d, dispatched: true }); } }}>確認批次派單</Button>
             </div>
           )}
         </Step>
@@ -167,7 +170,8 @@ function Scene2() {
                 <tr><td className={tdCls}>車輛平均裝載率</td><td className={tdCls}>{fmtPct(cmp.manual.avgLoadRate)}</td><td className={tdCls}>{fmtPct(cmp.smart.avgLoadRate)}</td></tr>
                 <tr><td className={tdCls}>預估配送距離</td><td className={tdCls}>{fmtKm(cmp.manual.distanceKm)}</td><td className={tdCls}>{fmtKm(cmp.smart.distanceKm)}</td></tr>
                 <tr><td className={tdCls}>預估配送成本</td><td className={tdCls}>{fmtNTD(cmp.manual.cost)}</td><td className={tdCls}>{fmtNTD(cmp.smart.cost)}</td></tr>
-                <tr><td className={tdCls}>預估準時送達率</td><td className={tdCls}>{fmtPct(cmp.manual.onTimeRate)}</td><td className={tdCls}>{fmtPct(cmp.smart.onTimeRate)}</td></tr>
+                <tr><td className={tdCls}>使用車輛數</td><td className={tdCls}>{cmp.manual.vehiclesUsed}</td><td className={tdCls}>{cmp.smart.vehiclesUsed}</td></tr>
+                <tr><td className={tdCls}>預估準時送達率（相同出車時間）</td><td className={tdCls}>{fmtPct(cmp.manual.onTimeRate)}</td><td className={tdCls}>{fmtPct(cmp.smart.onTimeRate)}</td></tr>
               </tbody>
             </table>
           )}
@@ -184,14 +188,16 @@ function Scene3() {
   const { state, run, now } = useStore();
   const [d, setD] = useSession<{ vehicleId?: string; exId?: string; transferred?: boolean }>('demo3', {});
   const movingVehicles = state.vehicles.filter((v) => v.status === '配送中' && vehicleShipments(state, v.id).length);
-  const [pick, setPick] = useState(movingVehicles[0]?.id ?? '');
+  const [pickState, setPick] = useState('');
+  const pick = movingVehicles.some((v) => v.id === pickState) ? pickState : movingVehicles[0]?.id ?? '';
   const ev = state.exceptions.find((e) => e.id === d.exId);
+  const stale = (!!d.vehicleId && !getVehicle(state, d.vehicleId)) || (!!d.exId && !ev);
   const plan = useMemo(() => (ev && ev.status !== '已解決' ? planReassignment(state, ev.id, now()) : []), [state, ev]); // eslint-disable-line
-  const stage = !d.vehicleId ? 0 : !d.exId ? 1 : !d.transferred ? 2 : 4;
+  const stage = !d.vehicleId || stale ? 0 : !d.exId ? 1 : !d.transferred ? 2 : 4;
   const transferredIds = ev?.reassignments.map((r) => r.shipmentId) ?? [];
 
   return (
-    <Card title="情境三：配送車輛故障">
+    <Card title="情境三：配送車輛故障" actions={<Button size="sm" variant="ghost" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setD({})}>重新開始本情境</Button>}>
       <ol className="space-y-2">
         <Step n={1} title="選擇配送中的車輛" done={stage >= 1} active={stage === 0} link={{ page: 'fleet', label: '前往車隊管理' }}>
           {movingVehicles.length === 0 ? <Notice tone="amber">目前沒有配送中的車輛。請先在情境一或「配送追蹤」讓貨物出車，或一鍵還原展示資料。</Notice> : (

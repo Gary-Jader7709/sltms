@@ -57,7 +57,7 @@ export default function Analytics() {
         {invalid && <p className="mt-2 text-xs text-red-600">開始日期不可晚於結束日期</p>}
       </Card>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-7">
         <KpiCard label="貨物總數" value={a.total} icon={<Scale className="h-5 w-5" />} />
         <KpiCard label="配送完成率" value={fmtPct(a.completionRate)} sub="送達 ÷（送達＋失敗）" tone="green" icon={<Scale className="h-5 w-5" />} />
         <KpiCard label="準時配送率" value={fmtPct(a.onTimeRate)} tone="green" icon={<Scale className="h-5 w-5" />} />
@@ -141,14 +141,17 @@ function Comparison() {
     setResult(compareMethods(state, ships, nowIso));
     run('執行調度方式比較', source === 'pending' ? '目前待派單' : '固定模擬樣本', (s) => s);
   };
+  // 比較結果：相等時顯示「相同」，不得把相同結果標成任何一方較佳（QA-15）
+  const cmp = (smart: number, manual: number, lowerIsBetter = false) => (smart === manual ? null : lowerIsBetter ? smart < manual : smart > manual);
   const rows = result ? [
-    { k: '派單時間', m: fmtMin(result.manual.dispatchMinutes), s: fmtMin(result.smart.dispatchMinutes), better: result.smart.dispatchMinutes < result.manual.dispatchMinutes },
-    { k: '成功派單數量', m: `${result.manual.assigned} / ${result.manual.total}`, s: `${result.smart.assigned} / ${result.smart.total}`, better: result.smart.assigned > result.manual.assigned },
-    { k: '使用車輛數', m: `${result.manual.vehiclesUsed} 輛`, s: `${result.smart.vehiclesUsed} 輛`, better: null },
-    { k: '車輛平均裝載率', m: fmtPct(result.manual.avgLoadRate), s: fmtPct(result.smart.avgLoadRate), better: result.smart.avgLoadRate > result.manual.avgLoadRate },
-    { k: '預估配送距離', m: fmtKm(result.manual.distanceKm), s: fmtKm(result.smart.distanceKm), better: result.smart.distanceKm < result.manual.distanceKm },
-    { k: '預估配送成本', m: fmtNTD(result.manual.cost), s: fmtNTD(result.smart.cost), better: result.smart.cost < result.manual.cost },
-    { k: '預估準時送達率', m: fmtPct(result.manual.onTimeRate), s: fmtPct(result.smart.onTimeRate), better: result.smart.onTimeRate > result.manual.onTimeRate },
+    { k: '派單時間', m: fmtMin(result.manual.dispatchMinutes), s: fmtMin(result.smart.dispatchMinutes), better: cmp(result.smart.dispatchMinutes, result.manual.dispatchMinutes, true) },
+    { k: '成功派單數量', m: `${result.manual.assigned} / ${result.manual.total}`, s: `${result.smart.assigned} / ${result.smart.total}`, better: cmp(result.smart.assigned, result.manual.assigned) },
+    { k: '使用車輛數（越少越省）', m: `${result.manual.vehiclesUsed} 輛`, s: `${result.smart.vehiclesUsed} 輛`, better: cmp(result.smart.vehiclesUsed, result.manual.vehiclesUsed, true) },
+    { k: '車輛平均裝載率', m: fmtPct(result.manual.avgLoadRate), s: fmtPct(result.smart.avgLoadRate), better: cmp(result.smart.avgLoadRate, result.manual.avgLoadRate) },
+    { k: '預估配送距離', m: fmtKm(result.manual.distanceKm), s: fmtKm(result.smart.distanceKm), better: cmp(result.smart.distanceKm, result.manual.distanceKm, true) },
+    { k: '預估配送成本', m: fmtNTD(result.manual.cost), s: fmtNTD(result.smart.cost), better: cmp(result.smart.cost, result.manual.cost, true) },
+    { k: '預估準時送達率（相同出車時間）', m: fmtPct(result.manual.onTimeRate), s: fmtPct(result.smart.onTimeRate), better: cmp(result.smart.onTimeRate, result.manual.onTimeRate) },
+    { k: '準時率（計入派單耗時，參考）', m: fmtPct(result.manual.onTimeRateWithDispatchDelay), s: fmtPct(result.smart.onTimeRateWithDispatchDelay), better: null },
   ] : [];
   return (
     <Card title="傳統人工調度 vs 智慧調度｜模擬比較" subtitle="兩種方法使用同一組貨物與同一組車隊快照，差異僅來自派單規則；結果為模擬估算，非實測企業成果"
@@ -166,7 +169,7 @@ function Comparison() {
             <table className={tableCls}>
               <thead><tr><Th>指標</Th><Th>傳統人工調度</Th><Th>智慧調度</Th><Th>比較</Th></tr></thead>
               <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
-                {rows.map((r) => <tr key={r.k}><td className={`${tdCls} font-medium`}>{r.k}</td><td className={tdCls}>{r.m}</td><td className={tdCls}>{r.s}</td><td className={tdCls}>{r.better === null ? <Badge tone="slate">參考</Badge> : r.better ? <Badge tone="green">智慧較佳</Badge> : <Badge tone="amber">未較佳</Badge>}</td></tr>)}
+                {rows.map((r) => <tr key={r.k}><td className={`${tdCls} font-medium`}>{r.k}</td><td className={tdCls}>{r.m}</td><td className={tdCls}>{r.s}</td><td className={tdCls}>{r.better === null ? <Badge tone="slate">相同／參考</Badge> : r.better ? <Badge tone="green">智慧較佳</Badge> : <Badge tone="amber">人工較佳</Badge>}</td></tr>)}
               </tbody>
             </table>
           </div>
@@ -174,13 +177,13 @@ function Comparison() {
             <Notice tone="slate" icon={<Info className="h-4 w-4 shrink-0" />}>
               <p className="font-semibold">模擬假設與計算方式</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                <li>人工調度：依建立時間先到先派，從車輛清單輪流尋找「服務區域相同、載重足夠、車況可用」的第一輛車；不考慮優先級、期限、鄰近區域支援與裝載效率。</li>
+                <li>人工調度：依建立時間先到先派，從車輛清單輪流尋找「服務區域相同、載重足夠、車況可用」的第一輛車；本區無車時與智慧調度一樣可改派鄰近區域車輛。不考慮優先級、期限與裝載效率。</li>
                 <li>智慧調度：本系統五階段評分演算法（區域 35／距離 20／工作量 20／裝載 15／期限 10）。</li>
                 <li>派單時間：人工每件 {ASSUMPTIONS.manualMinPerShipment} 分鐘；智慧＝演算法實測運算時間＋每件 {ASSUMPTIONS.smartReviewSecPerShipment} 秒人員確認。</li>
                 <li>車隊快照：保留維修／停用與司機狀態，清除既有載重，兩方法起點相同。</li>
                 <li>配送距離：每輛車以最近鄰居法排序停靠點（物流中心 → 各目的地 → 返回），道路距離＝直線距離 × 1.35。</li>
                 <li>配送成本：Σ（車種固定成本 ＋ 里程 × 每公里成本）。</li>
-                <li>準時率：全部派單完成後同時出車，依車速與每站 8 分鐘卸貨推算到達時間，與期限比較；未派單者視為未準時。</li>
+                <li>準時率：兩種方法以「相同出車時間」（現在＋20 分鐘整備）計算，只反映派單結果差異；另列「計入派單耗時」版本作為參考。依車速與每站 8 分鐘卸貨推算到達時間；未派單者視為未準時。</li>
                 <li>裝載率：已使用車輛之（載運重量 ÷ 最大載重）平均值。</li>
               </ul>
             </Notice>

@@ -153,7 +153,7 @@ export function KpiCard({ label, value, sub, icon, tone = 'blue', onClick }: { l
       <div className={cx('rounded-lg p-2 ring-1 ring-inset', TONES[tone])}>{icon}</div>
       <div className="min-w-0">
         <p className="text-xs text-slate-500 dark:text-slate-400">{label}</p>
-        <p className="mt-0.5 text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-50">{value}</p>
+        <p className="mt-0.5 break-words text-xl font-semibold tabular-nums text-slate-900 sm:text-2xl dark:text-slate-50">{value}</p>
         {sub && <p className="mt-0.5 truncate text-xs text-slate-400">{sub}</p>}
       </div>
     </Comp>

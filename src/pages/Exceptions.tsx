@@ -64,7 +64,7 @@ function ExceptionDetail({ id }: { id: string }) {
   const { state, run, now } = useStore();
   const ev = state.exceptions.find((e) => e.id === id);
   const [note, setNote] = useState('');
-  const [action, setAction] = useState<ResolveAction>('恢復配送');
+  const [action, setAction] = useState<ResolveAction>(ev?.type === '車輛故障' ? '退回待派單' : '恢復配送');
   const [result, setResult] = useState('');
   const nowIso = useMemo(() => now(), [state, now]); // eslint-disable-line
   const plan = useMemo(() => (ev && ev.type === '車輛故障' && ev.status !== '已解決' ? planReassignment(state, ev.id, nowIso) : []), [state, ev, nowIso]);
@@ -136,12 +136,12 @@ function ExceptionDetail({ id }: { id: string }) {
             <div className="space-y-2">
               <Field label="結案方式">
                 <Select value={action} onChange={(e) => setAction(e.target.value as ResolveAction)}>
-                  {ev.type !== '車輛故障' && <><option>恢復配送</option><option>退回待派單</option><option>標記配送失敗</option></>}
-                  <option>僅結案</option>
+                  <option value="恢復配送">{ev.type === '車輛故障' ? '恢復原車配送（車輛已修復）' : '恢復配送'}</option>
+                  <option>退回待派單</option><option>標記配送失敗</option><option>僅結案</option>
                 </Select>
               </Field>
               <Textarea rows={2} value={result} onChange={(e) => setResult(e.target.value)} placeholder="處理結果說明（必填）" aria-label="處理結果" />
-              <Button size="sm" variant="success" icon={<CheckCircle2 className="h-3.5 w-3.5" />} onClick={() => { const r = run('異常結案', ev.id, (s) => resolveException(s, ev.id, ev.type === '車輛故障' ? '僅結案' : action, result, now()), `${ev.id} 已結案`); if (r.ok) setResult(''); }}>結案</Button>
+              <Button size="sm" variant="success" icon={<CheckCircle2 className="h-3.5 w-3.5" />} onClick={() => { const r = run('異常結案', ev.id, (s) => resolveException(s, ev.id, action, result, now()), `${ev.id} 已結案`); if (r.ok) setResult(''); }}>結案</Button>
             </div>
           </div>
         </Card>

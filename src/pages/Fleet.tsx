@@ -200,7 +200,7 @@ function MaintenanceModal({ vehicleId, onClose }: { vehicleId: string; onClose: 
       <div className="mb-4 grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-4 dark:bg-slate-800/50">
         <Select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as MaintenanceRecord['type'] })} aria-label="類型">{(['定期保養', '故障維修', '輪胎更換', '其他'] as const).map((t) => <option key={t}>{t}</option>)}</Select>
         <Input className="sm:col-span-2" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="維修內容" aria-label="維修內容" />
-        <div className="flex gap-2"><Input type="number" min={0} value={f.costNTD} onChange={(e) => setF({ ...f, costNTD: Number(e.target.value) })} aria-label="費用" /><Button variant="primary" onClick={() => { const r = run('新增維修紀錄', v.plate, (s) => addMaintenance(s, v.id, { ...f, date: now(), done: true }), '已新增維修紀錄'); if (r.ok) setF({ ...f, description: '', costNTD: 0 }); }}>新增</Button></div>
+        <div className="flex min-w-0 gap-2"><Input className="min-w-0 flex-1" type="number" min={0} value={f.costNTD} onChange={(e) => setF({ ...f, costNTD: Number(e.target.value) })} aria-label="費用" /><Button variant="primary" onClick={() => { const r = run('新增維修紀錄', v.plate, (s) => addMaintenance(s, v.id, { ...f, date: now(), done: true }), '已新增維修紀錄'); if (r.ok) setF({ ...f, description: '', costNTD: 0 }); }}>新增</Button></div>
       </div>
       {v.maintenance.length === 0 ? <Empty title="尚無紀錄" /> : (
         <table className={tableCls}><thead><tr><Th>日期</Th><Th>類型</Th><Th>內容</Th><Th>費用</Th><Th>狀態</Th></tr></thead>

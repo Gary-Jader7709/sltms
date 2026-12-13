@@ -240,7 +240,7 @@ describe('異常改派', () => {
     expect(mine.candidate).toBeUndefined();
     expect(mine.reasons.length).toBeGreaterThan(0);
     expect(st.exceptions.find((e) => e.id === exId)!.status).toBe('待處理');
-    expect(() => resolveException(st, exId, '恢復配送', '強制恢復', NOW)).toThrow(/不得強制分配/);
+    expect(() => resolveException(st, exId, '恢復配送', '強制恢復', NOW)).toThrow(/不得強制/);
     expect(st.shipments.find((s) => s.id === sid)!.status).toBe('異常處理中');
   });
   it('一般異常可退回待派單重新調度', () => {
