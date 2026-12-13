@@ -1,0 +1,10 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { -webkit-text-size-adjust: 100%; }
+body { font-feature-settings: 'tnum' 0; }
+.leaflet-container { font-family: inherit; }
+.dark .leaflet-tooltip { background: #0f172a; color: #e2e8f0; border-color: #334155; }
+input[type='checkbox'] { accent-color: #1a3aad; width: 15px; height: 15px; }
+.dark input[type='date']::-webkit-calendar-picker-indicator, .dark input[type='datetime-local']::-webkit-calendar-picker-indicator { filter: invert(1); }
